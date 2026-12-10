@@ -1,0 +1,303 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account profile containing PII and role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "teacher", "student", "parent"] },
+        "studentCode": { "type": "string", "maxLength": 32 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9", "all"] },
+        "classId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "linkedStudentUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "DirectoryMember": {
+      "title": "DirectoryMember",
+      "description": "Non-PII school roster entry visible to verified school members.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "teacher", "student", "parent"] },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9", "all"] },
+        "classId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "Homeroom class definition for grades 7, 8, or 9.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9"] },
+        "academicYear": { "type": "string", "maxLength": 20 },
+        "homeroomTeacherUid": { "type": "string", "maxLength": 128 },
+        "capacity": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "gradeLevel", "academicYear", "capacity", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Curriculum subject assigned to a teacher and class.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9"] },
+        "classId": { "type": "string", "maxLength": 128 },
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "weeklyHours": { "type": "number" },
+        "scheduleSlot": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "gradeLevel", "classId", "teacherUid", "teacherName", "weeklyHours", "scheduleSlot", "createdAt", "updatedAt"]
+    },
+    "LiveSession": {
+      "title": "LiveSession",
+      "description": "Online classroom session with live audio/video, whiteboard, and attendance.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9"] },
+        "classId": { "type": "string", "maxLength": 128 },
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "scheduledJalali": { "type": "string", "maxLength": 64 },
+        "scheduledTime": { "type": "string", "maxLength": 32 },
+        "durationMinutes": { "type": "number" },
+        "status": { "type": "string", "enum": ["scheduled", "live", "ended"] },
+        "allowStudentMic": { "type": "boolean" },
+        "allowStudentCam": { "type": "boolean" },
+        "allowChat": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "gradeLevel", "classId", "teacherUid", "teacherName", "scheduledJalali", "scheduledTime", "durationMinutes", "status", "allowStudentMic", "allowStudentCam", "allowChat", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Automatic join/leave attendance record for an online session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "userUid": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "teacher", "student", "parent"] },
+        "joinedAtLabel": { "type": "string", "maxLength": 40 },
+        "leftAtLabel": { "type": "string", "maxLength": 40 },
+        "durationSeconds": { "type": "number" },
+        "status": { "type": "string", "enum": ["present", "late", "left"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userUid", "userName", "role", "joinedAtLabel", "leftAtLabel", "durationSeconds", "status", "createdAt", "updatedAt"]
+    },
+    "Assignment": {
+      "title": "Assignment",
+      "description": "Course homework defined by teacher.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9"] },
+        "classId": { "type": "string", "maxLength": 128 },
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "dueDateJalali": { "type": "string", "maxLength": 40 },
+        "maxScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "gradeLevel", "classId", "teacherUid", "teacherName", "description", "dueDateJalali", "maxScore", "status", "createdAt", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Student submission for an assignment.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string", "maxLength": 128 },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "answerText": { "type": "string", "maxLength": 4000 },
+        "attachmentName": { "type": "string", "maxLength": 200 },
+        "score": { "type": "number" },
+        "feedback": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["submitted", "graded"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assignmentId", "studentUid", "studentName", "answerText", "attachmentName", "score", "feedback", "status", "createdAt", "updatedAt"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Online assessment with auto-graded and essay questions.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9"] },
+        "classId": { "type": "string", "maxLength": 128 },
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "startJalali": { "type": "string", "maxLength": 40 },
+        "durationMinutes": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "shuffleQuestions": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "closed"] },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "gradeLevel", "classId", "teacherUid", "teacherName", "startJalali", "durationMinutes", "totalScore", "shuffleQuestions", "status", "questions", "createdAt", "updatedAt"]
+    },
+    "ExamAttempt": {
+      "title": "ExamAttempt",
+      "description": "Student answers and scores for an exam.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "maxLength": 128 },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "answers": { "type": "array" },
+        "autoScore": { "type": "number" },
+        "manualScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["submitted", "graded"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "studentUid", "studentName", "answers", "autoScore", "manualScore", "totalScore", "status", "createdAt", "updatedAt"]
+    },
+    "GradeRecord": {
+      "title": "GradeRecord",
+      "description": "Student gradebook entry per course and term.",
+      "type": "object",
+      "properties": {
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9"] },
+        "classId": { "type": "string", "maxLength": 128 },
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "term": { "type": "string", "maxLength": 40 },
+        "continuousScore": { "type": "number" },
+        "examScore": { "type": "number" },
+        "finalScore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentUid", "studentName", "subject", "gradeLevel", "classId", "teacherUid", "term", "continuousScore", "examScore", "finalScore", "notes", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "School notice or news item.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 3000 },
+        "category": { "type": "string", "maxLength": 40 },
+        "audience": { "type": "string", "enum": ["all", "students", "teachers", "parents"] },
+        "isPublished": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "jalaliDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "audience", "isPublished", "authorUid", "authorName", "jalaliDate", "createdAt", "updatedAt"]
+    },
+    "LibraryItem": {
+      "title": "LibraryItem",
+      "description": "Digital library textbook, handout, or presentation.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9", "all"] },
+        "category": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileUrl": { "type": "string", "maxLength": 500 },
+        "uploaderUid": { "type": "string", "maxLength": 128 },
+        "uploaderName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "gradeLevel", "category", "description", "fileName", "fileUrl", "uploaderUid", "uploaderName", "createdAt", "updatedAt"]
+    },
+    "CalendarEvent": {
+      "title": "CalendarEvent",
+      "description": "Jalali school calendar event or exam schedule.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "jalaliDate": { "type": "string", "maxLength": 40 },
+        "timeLabel": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "maxLength": 40 },
+        "gradeLevel": { "type": "string", "enum": ["7", "8", "9", "all"] },
+        "description": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "jalaliDate", "timeLabel", "type", "gradeLevel", "description", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ParentMessage": {
+      "title": "ParentMessage",
+      "description": "Approved message thread between parent and school administration/teacher.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "replyText": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "replied"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parentUid", "parentName", "studentUid", "subject", "body", "replyText", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user profiles with PII and RBAC role." },
+    "/directory/{uid}": { "schema": { "$ref": "#/entities/DirectoryMember" }, "description": "Non-PII school directory entries." },
+    "/classes/{classId}": { "schema": { "$ref": "#/entities/SchoolClass" }, "description": "School classes for grades 7-9." },
+    "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Weekly curriculum courses." },
+    "/liveSessions/{sessionId}": { "schema": { "$ref": "#/entities/LiveSession" }, "description": "Online live classroom sessions." },
+    "/liveSessions/{sessionId}/attendance/{recordId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Automatic attendance events per session." },
+    "/assignments/{assignmentId}": { "schema": { "$ref": "#/entities/Assignment" }, "description": "Homework assignments." },
+    "/assignments/{assignmentId}/submissions/{studentUid}": { "schema": { "$ref": "#/entities/Submission" }, "description": "Student assignment submissions." },
+    "/exams/{examId}": { "schema": { "$ref": "#/entities/Exam" }, "description": "Online exams." },
+    "/exams/{examId}/attempts/{studentUid}": { "schema": { "$ref": "#/entities/ExamAttempt" }, "description": "Student exam attempts." },
+    "/grades/{gradeId}": { "schema": { "$ref": "#/entities/GradeRecord" }, "description": "Gradebook and report card records." },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "School news and announcements." },
+    "/libraryItems/{itemId}": { "schema": { "$ref": "#/entities/LibraryItem" }, "description": "Digital library resources." },
+    "/calendarEvents/{eventId}": { "schema": { "$ref": "#/entities/CalendarEvent" }, "description": "Jalali educational calendar events." },
+    "/parentMessages/{messageId}": { "schema": { "$ref": "#/entities/ParentMessage" }, "description": "Parent-school communication threads." }
+  }
+}

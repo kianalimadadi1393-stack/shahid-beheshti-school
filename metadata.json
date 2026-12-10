@@ -1,0 +1,6 @@
+{
+  "name": "سامانه هوشمند مدرسه شهید بهشتی گرمسار",
+  "description": "سامانه جامع مدرسه هوشمند، کلاس آنلاین زنده، تخته تعاملی، آزمون، تکلیف و کارنامه دوره اول متوسطه شهید بهشتی گرمسار",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
