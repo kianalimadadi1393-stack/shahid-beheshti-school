@@ -5,8 +5,6 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
-import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -42,11 +40,6 @@ function loadOrCreateSigningKey(): string {
 }
 
 const SESSION_SIGNING_KEY = loadOrCreateSigningKey();
-const BOOTSTRAP_ADMIN_EMAIL = 'kianalimadadi1393@gmail.com';
-
-const JWKS = createRemoteJWKSet(
-  new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
-);
 
 // ============================================================================
 // Persistent School Store (Atomic JSON persistence in ./data/school-db.json)
@@ -411,51 +404,9 @@ function getBearerToken(req: express.Request): string | null {
 async function resolveAuthUser(token: string | null): Promise<StoredUser | null> {
   if (!token) return null;
   const localUid = verifySessionToken(token);
-  if (localUid) {
-    const found = store.users.find((u) => u.uid === localUid && u.status === 'active');
-    return found || null;
-  }
-
-  // Optional Firebase ID token verification
-  try {
-    const { payload } = await jwtVerify(token, JWKS, {
-      issuer: `https://securetoken.google.com/${firebaseConfig.projectId}`,
-      audience: firebaseConfig.projectId,
-    });
-    const uid = String(payload.sub || '');
-    const email = typeof payload.email === 'string' ? payload.email : '';
-    const emailVerified = Boolean(payload.email_verified);
-    if (!uid || !emailVerified) return null;
-
-    let user = store.users.find((u) => u.uid === uid);
-    if (!user) {
-      const isBootstrap = email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
-      const now = new Date().toISOString();
-      user = {
-        uid,
-        phone: '',
-        email,
-        displayName: typeof payload.name === 'string' && payload.name ? payload.name : email.split('@')[0],
-        role: isBootstrap ? 'admin' : 'student',
-        canEditSite: isBootstrap,
-        studentCode: isBootstrap ? '' : `SB-${uid.slice(0, 6).toUpperCase()}`,
-        gradeLevel: isBootstrap ? 'all' : '7',
-        classId: '',
-        subject: '',
-        linkedStudentUid: '',
-        status: 'active',
-        passwordHash: '',
-        passwordSalt: '',
-        createdAt: now,
-        updatedAt: now,
-      };
-      store.users.push(user);
-      saveDb(store);
-    }
-    return user.status === 'active' ? user : null;
-  } catch {
-    return null;
-  }
+  if (!localUid) return null;
+  const found = store.users.find((u) => u.uid === localUid && u.status === 'active');
+  return found || null;
 }
 
 function canEditSite(u: StoredUser): boolean {
@@ -702,17 +653,6 @@ app.post('/api/auth/login', (req, res) => {
     saveDb(store);
   }
 
-  const token = signSessionToken(user.uid);
-  setSessionCookie(req, res, token);
-  res.json({ token, user: toPublicUser(user) });
-});
-
-app.post('/api/auth/google-bridge', async (req, res) => {
-  const user = await resolveAuthUser(getBearerToken(req));
-  if (!user) {
-    res.status(401).json({ error: 'توکن گوگل معتبر نیست.' });
-    return;
-  }
   const token = signSessionToken(user.uid);
   setSessionCookie(req, res, token);
   res.json({ token, user: toPublicUser(user) });
@@ -1537,8 +1477,8 @@ app.get('/api/ice-config', (_req, res) => {
   const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = customStun
     ? customStun.split(',').map((u) => ({ urls: u.trim() })).filter((s) => s.urls)
     : [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'stun:stun.nextcloud.com:443' },
       ];
   const turnUrl = process.env.TURN_URL?.trim();
   const turnUser = process.env.TURN_USERNAME?.trim();
@@ -1569,7 +1509,7 @@ app.post('/api/files/upload', requireAuth, async (req, res) => {
       return;
     }
 
-    const allowedExtensions = ['.pdf', '.png', '.jpg', '.jpeg', '.txt', '.docx', '.pptx', '.webm', '.mp4'];
+    const allowedExtensions = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.txt', '.docx', '.pptx', '.webm', '.mp4'];
     const ext = path.extname(fileName).toLowerCase();
     if (!allowedExtensions.includes(ext)) {
       res.status(400).json({ error: 'فرمت فایل مجاز نیست.' });
@@ -1599,6 +1539,15 @@ app.post('/api/files/upload', requireAuth, async (req, res) => {
       const cleanSessionId = sanitizeId(sessionId);
       if (cleanSessionId) {
         const room = getOrCreateRoom(cleanSessionId);
+        const isHostActor =
+          actor.role === 'teacher' || actor.role === 'admin' || actor.role === 'deputy';
+        const peerAllowed = Array.from(room.peers.values()).some(
+          (p) => p.uid === actor.uid && p.uploadApproved
+        );
+        if (!isHostActor && !room.settings.allowStudentUpload && !peerAllowed) {
+          res.status(403).json({ error: 'آپلود عکس یا فایل در کلاس فقط با اجازه مدرس مجاز است.' });
+          return;
+        }
         const sessionFile: SessionFile = {
           id: fileId,
           name: cleanDisplayName,
@@ -1656,6 +1605,8 @@ interface PeerClient {
   screenSharing: boolean;
   handRaised: boolean;
   speakApproved: boolean;
+  drawApproved: boolean;
+  uploadApproved: boolean;
   connectionQuality: 'good' | 'fair' | 'poor';
   joinedAt: number;
   isAlive: boolean;
@@ -1679,7 +1630,17 @@ interface WhiteboardElement {
 interface WhiteboardPage {
   id: string;
   background: 'blank' | 'grid' | 'lined';
+  backgroundImageUrl?: string | null;
+  backgroundTitle?: string;
   elements: WhiteboardElement[];
+}
+
+interface SharedStageMedia {
+  id: string;
+  name: string;
+  url: string;
+  mimeType: string;
+  kind: 'image' | 'pdf';
 }
 
 interface ChatMessage {
@@ -1725,6 +1686,8 @@ interface RoomState {
   peers: Map<string, PeerClient>;
   pages: WhiteboardPage[];
   activePageIndex: number;
+  stageMode: 'whiteboard' | 'video' | 'document';
+  activeDocument: SharedStageMedia | null;
   chat: ChatMessage[];
   poll: PollState | null;
   files: SessionFile[];
@@ -1732,6 +1695,8 @@ interface RoomState {
   settings: {
     allowStudentMic: boolean;
     allowStudentCam: boolean;
+    allowStudentDraw: boolean;
+    allowStudentUpload: boolean;
     allowChat: boolean;
     isLocked: boolean;
     teacherNotice: string;
@@ -1745,19 +1710,26 @@ const rooms = new Map<string, RoomState>();
 function getOrCreateRoom(sessionId: string): RoomState {
   let room = rooms.get(sessionId);
   if (!room) {
+    const storedSession = store.liveSessions.find((s) => s.id === sessionId) as
+      | { allowStudentMic?: boolean; allowStudentCam?: boolean; allowChat?: boolean }
+      | undefined;
     room = {
       sessionId,
       peers: new Map(),
-      pages: [{ id: 'page-1', background: 'grid', elements: [] }],
+      pages: [{ id: 'page-1', background: 'grid', backgroundImageUrl: null, elements: [] }],
       activePageIndex: 0,
+      stageMode: 'video',
+      activeDocument: null,
       chat: [],
       poll: null,
       files: [],
       attendance: [],
       settings: {
-        allowStudentMic: false,
-        allowStudentCam: false,
-        allowChat: true,
+        allowStudentMic: Boolean(storedSession?.allowStudentMic),
+        allowStudentCam: Boolean(storedSession?.allowStudentCam),
+        allowStudentDraw: false,
+        allowStudentUpload: false,
+        allowChat: storedSession?.allowChat !== false,
         isLocked: false,
         teacherNotice: '',
         timerEndAt: null,
@@ -1780,6 +1752,8 @@ function serializeParticipants(room: RoomState) {
     screenSharing: p.screenSharing,
     handRaised: p.handRaised,
     speakApproved: p.speakApproved,
+    drawApproved: p.drawApproved,
+    uploadApproved: p.uploadApproved,
     connectionQuality: p.connectionQuality,
     joinedAt: p.joinedAt,
   }));
@@ -1875,7 +1849,9 @@ async function startServer() {
             camEnabled: false,
             screenSharing: false,
             handRaised: false,
-            speakApproved: isHost || room.settings.allowStudentMic,
+            speakApproved: isHost,
+            drawApproved: isHost,
+            uploadApproved: isHost,
             connectionQuality: 'good',
             joinedAt: Date.now(),
             isAlive: true,
@@ -1901,6 +1877,7 @@ async function startServer() {
               selfPeerId: peerId,
               participants: serializeParticipants(room),
               whiteboard: { pages: room.pages, activePageIndex: room.activePageIndex },
+              stage: { stageMode: room.stageMode, activeDocument: room.activeDocument },
               chat: room.chat,
               poll: room.poll,
               files: room.files,
@@ -1923,6 +1900,8 @@ async function startServer() {
                 screenSharing: peer.screenSharing,
                 handRaised: peer.handRaised,
                 speakApproved: peer.speakApproved,
+                drawApproved: peer.drawApproved,
+                uploadApproved: peer.uploadApproved,
                 connectionQuality: peer.connectionQuality,
                 joinedAt: peer.joinedAt,
               },
@@ -1951,6 +1930,63 @@ async function startServer() {
           return;
         }
 
+        if (msg.type === 'media:audio') {
+          const allowedMic = isHost || currentPeer.speakApproved || room.settings.allowStudentMic;
+          if (!allowedMic || (!currentPeer.micEnabled && !(isHost && currentPeer.screenSharing))) return;
+          if (typeof msg.pcmBase64 !== 'string' || msg.pcmBase64.length === 0 || msg.pcmBase64.length > 32768) {
+            return;
+          }
+          const sampleRate = typeof msg.sampleRate === 'number' && msg.sampleRate >= 8000 && msg.sampleRate <= 48000
+            ? msg.sampleRate
+            : 16000;
+          const targetIds = Array.isArray(msg.targetPeerIds)
+            ? (msg.targetPeerIds as unknown[]).filter((id): id is string => typeof id === 'string')
+            : [];
+          const out = JSON.stringify({
+            type: 'media:audio',
+            fromPeerId: currentPeer.peerId,
+            pcmBase64: msg.pcmBase64,
+            sampleRate,
+          });
+          for (const targetId of targetIds) {
+            if (targetId === currentPeer.peerId) continue;
+            const target = room.peers.get(targetId);
+            if (target && target.ws.readyState === WebSocket.OPEN) {
+              target.ws.send(out);
+            }
+          }
+          return;
+        }
+
+        if (msg.type === 'media:video') {
+          const allowedCam = isHost || currentPeer.speakApproved || room.settings.allowStudentCam;
+          if (!allowedCam || (!currentPeer.camEnabled && !(isHost && currentPeer.screenSharing))) return;
+          if (
+            typeof msg.dataUrl !== 'string' ||
+            !msg.dataUrl.startsWith('data:image/jpeg;base64,') ||
+            msg.dataUrl.length > 220000
+          ) {
+            return;
+          }
+          const targetIds = Array.isArray(msg.targetPeerIds)
+            ? (msg.targetPeerIds as unknown[]).filter((id): id is string => typeof id === 'string')
+            : [];
+          const out = JSON.stringify({
+            type: 'media:video',
+            fromPeerId: currentPeer.peerId,
+            dataUrl: msg.dataUrl,
+            isScreen: Boolean(isHost && currentPeer.screenSharing),
+          });
+          for (const targetId of targetIds) {
+            if (targetId === currentPeer.peerId) continue;
+            const target = room.peers.get(targetId);
+            if (target && target.ws.readyState === WebSocket.OPEN) {
+              target.ws.send(out);
+            }
+          }
+          return;
+        }
+
         if (msg.type === 'media:update') {
           if (typeof msg.micEnabled === 'boolean') {
             if (!msg.micEnabled || isHost || currentPeer.speakApproved || room.settings.allowStudentMic) {
@@ -1964,6 +2000,13 @@ async function startServer() {
           }
           if (typeof msg.screenSharing === 'boolean' && (!msg.screenSharing || isHost)) {
             currentPeer.screenSharing = msg.screenSharing;
+            if (msg.screenSharing) {
+              room.stageMode = 'video';
+              broadcastRoom(room, {
+                type: 'stage:sync',
+                stage: { stageMode: room.stageMode, activeDocument: room.activeDocument },
+              });
+            }
           }
           if (typeof msg.handRaised === 'boolean') currentPeer.handRaised = msg.handRaised;
 
@@ -1979,6 +2022,8 @@ async function startServer() {
               screenSharing: currentPeer.screenSharing,
               handRaised: currentPeer.handRaised,
               speakApproved: currentPeer.speakApproved,
+              drawApproved: currentPeer.drawApproved,
+              uploadApproved: currentPeer.uploadApproved,
               connectionQuality: currentPeer.connectionQuality,
               joinedAt: currentPeer.joinedAt,
             },
@@ -2007,9 +2052,33 @@ async function startServer() {
               target.camEnabled = false;
               broadcastRoom(room, { type: 'participants:sync', participants: serializeParticipants(room) });
             }
+          } else if (action === 'approve_draw' && targetPeerId) {
+            const target = room.peers.get(targetPeerId);
+            if (target) {
+              target.drawApproved = true;
+              broadcastRoom(room, { type: 'participants:sync', participants: serializeParticipants(room) });
+            }
+          } else if (action === 'revoke_draw' && targetPeerId) {
+            const target = room.peers.get(targetPeerId);
+            if (target) {
+              target.drawApproved = false;
+              broadcastRoom(room, { type: 'participants:sync', participants: serializeParticipants(room) });
+            }
+          } else if (action === 'approve_upload' && targetPeerId) {
+            const target = room.peers.get(targetPeerId);
+            if (target) {
+              target.uploadApproved = true;
+              broadcastRoom(room, { type: 'participants:sync', participants: serializeParticipants(room) });
+            }
+          } else if (action === 'revoke_upload' && targetPeerId) {
+            const target = room.peers.get(targetPeerId);
+            if (target) {
+              target.uploadApproved = false;
+              broadcastRoom(room, { type: 'participants:sync', participants: serializeParticipants(room) });
+            }
           } else if (action === 'mute_all') {
             for (const p of room.peers.values()) {
-              if (p.role === 'student') p.micEnabled = false;
+              if (p.role === 'student' || p.role === 'parent') p.micEnabled = false;
             }
             broadcastRoom(room, { type: 'participants:sync', participants: serializeParticipants(room) });
           } else if (action === 'kick_peer' && targetPeerId) {
@@ -2020,14 +2089,40 @@ async function startServer() {
             }
           } else if (action === 'update_settings' && value && typeof value === 'object') {
             const v = value as Partial<RoomState['settings']>;
-            if (typeof v.allowStudentMic === 'boolean') room.settings.allowStudentMic = v.allowStudentMic;
-            if (typeof v.allowStudentCam === 'boolean') room.settings.allowStudentCam = v.allowStudentCam;
+            let syncPeersNeeded = false;
+            if (typeof v.allowStudentMic === 'boolean') {
+              room.settings.allowStudentMic = v.allowStudentMic;
+              if (!v.allowStudentMic) {
+                for (const p of room.peers.values()) {
+                  if ((p.role === 'student' || p.role === 'parent') && !p.speakApproved && p.micEnabled) {
+                    p.micEnabled = false;
+                    syncPeersNeeded = true;
+                  }
+                }
+              }
+            }
+            if (typeof v.allowStudentCam === 'boolean') {
+              room.settings.allowStudentCam = v.allowStudentCam;
+              if (!v.allowStudentCam) {
+                for (const p of room.peers.values()) {
+                  if ((p.role === 'student' || p.role === 'parent') && !p.speakApproved && p.camEnabled) {
+                    p.camEnabled = false;
+                    syncPeersNeeded = true;
+                  }
+                }
+              }
+            }
+            if (typeof v.allowStudentDraw === 'boolean') room.settings.allowStudentDraw = v.allowStudentDraw;
+            if (typeof v.allowStudentUpload === 'boolean') room.settings.allowStudentUpload = v.allowStudentUpload;
             if (typeof v.allowChat === 'boolean') room.settings.allowChat = v.allowChat;
             if (typeof v.isLocked === 'boolean') room.settings.isLocked = v.isLocked;
             if (typeof v.teacherNotice === 'string') room.settings.teacherNotice = v.teacherNotice.slice(0, 300);
             if (v.timerEndAt === null || typeof v.timerEndAt === 'number') room.settings.timerEndAt = v.timerEndAt;
             if (typeof v.isRecording === 'boolean') room.settings.isRecording = v.isRecording;
             broadcastRoom(room, { type: 'settings:updated', settings: room.settings });
+            if (syncPeersNeeded) {
+              broadcastRoom(room, { type: 'participants:sync', participants: serializeParticipants(room) });
+            }
           }
           return;
         }
@@ -2066,32 +2161,110 @@ async function startServer() {
           return;
         }
 
+        if (msg.type === 'stage:set' && isHost) {
+          const nextMode = msg.stageMode;
+          if (nextMode === 'whiteboard' || nextMode === 'video' || nextMode === 'document') {
+            room.stageMode = nextMode;
+          }
+          if (msg.activeDocument === null) {
+            room.activeDocument = null;
+          } else if (msg.activeDocument && typeof msg.activeDocument === 'object') {
+            const doc = msg.activeDocument as Partial<SharedStageMedia>;
+            if (typeof doc.url === 'string' && typeof doc.name === 'string') {
+              room.activeDocument = {
+                id: String(doc.id || crypto.randomUUID()).slice(0, 80),
+                name: String(doc.name).slice(0, 140),
+                url: String(doc.url).slice(0, 400),
+                mimeType: String(doc.mimeType || 'application/octet-stream').slice(0, 100),
+                kind: doc.kind === 'pdf' ? 'pdf' : 'image',
+              };
+            }
+          }
+          broadcastRoom(room, {
+            type: 'stage:sync',
+            stage: { stageMode: room.stageMode, activeDocument: room.activeDocument },
+          });
+          return;
+        }
+
         if (msg.type === 'wb:op') {
-          if (!isHost && !currentPeer.speakApproved) return;
+          const canDraw = isHost || currentPeer.drawApproved || room.settings.allowStudentDraw;
+          if (!canDraw) return;
+          const peerUid = currentPeer.uid;
           const { op, pageIndex } = msg as { op?: string; pageIndex?: number };
           const idx = typeof pageIndex === 'number' && room.pages[pageIndex] ? pageIndex : room.activePageIndex;
           const page = room.pages[idx];
           if (!page) return;
 
           if (op === 'add' && msg.element && typeof msg.element.id === 'string') {
-            const el = msg.element as WhiteboardElement;
+            const el = { ...(msg.element as WhiteboardElement), authorUid: peerUid };
             if (!page.elements.some((ex) => ex.id === el.id)) page.elements.push(el);
           } else if (op === 'update' && msg.element && typeof msg.element.id === 'string') {
             const el = msg.element as WhiteboardElement;
-            page.elements = page.elements.map((item) => (item.id === el.id ? el : item));
+            page.elements = page.elements.map((item) => {
+              if (item.id !== el.id) return item;
+              if (!isHost && item.authorUid !== peerUid) return item;
+              return { ...el, authorUid: item.authorUid };
+            });
           } else if (op === 'remove' && typeof msg.elementId === 'string') {
-            page.elements = page.elements.filter((item) => item.id !== msg.elementId);
-          } else if (op === 'clear') {
+            page.elements = page.elements.filter((item) => {
+              if (item.id !== msg.elementId) return true;
+              return !isHost && item.authorUid !== peerUid;
+            });
+          } else if (op === 'clear' && isHost) {
             page.elements = [];
-          } else if (op === 'bg' && (msg.background === 'blank' || msg.background === 'grid' || msg.background === 'lined')) {
+          } else if (
+            op === 'bg' &&
+            isHost &&
+            (msg.background === 'blank' || msg.background === 'grid' || msg.background === 'lined')
+          ) {
             page.background = msg.background;
-          } else if (op === 'page_add' && room.pages.length < 20) {
-            room.pages.push({ id: `page-${room.pages.length + 1}`, background: 'grid', elements: [] });
+          } else if (op === 'set_bg_image' && typeof msg.imageUrl === 'string' && isHost) {
+            const targetUrl = msg.imageUrl.slice(0, 400);
+            const title = typeof msg.title === 'string' ? msg.title.slice(0, 140) : '';
+            if (page.backgroundImageUrl || page.elements.length > 0) {
+              if (room.pages.length < 20) {
+                room.pages.push({
+                  id: `page-${room.pages.length + 1}`,
+                  background: 'blank',
+                  backgroundImageUrl: targetUrl,
+                  backgroundTitle: title,
+                  elements: [],
+                });
+                room.activePageIndex = room.pages.length - 1;
+              } else {
+                page.background = 'blank';
+                page.backgroundImageUrl = targetUrl;
+                page.backgroundTitle = title;
+                page.elements = [];
+              }
+            } else {
+              page.background = 'blank';
+              page.backgroundImageUrl = targetUrl;
+              page.backgroundTitle = title;
+            }
+            room.stageMode = 'whiteboard';
+            broadcastRoom(room, {
+              type: 'wb:sync',
+              whiteboard: { pages: room.pages, activePageIndex: room.activePageIndex },
+            });
+            broadcastRoom(room, {
+              type: 'stage:sync',
+              stage: { stageMode: room.stageMode, activeDocument: room.activeDocument },
+            });
+            return;
+          } else if (op === 'clear_bg_image' && isHost) {
+            page.backgroundImageUrl = null;
+            page.backgroundTitle = '';
+          } else if (op === 'page_add' && isHost && room.pages.length < 20) {
+            room.pages.push({ id: `page-${room.pages.length + 1}`, background: 'grid', backgroundImageUrl: null, elements: [] });
             room.activePageIndex = room.pages.length - 1;
-          } else if (op === 'page_select' && typeof msg.targetIndex === 'number' && room.pages[msg.targetIndex]) {
+          } else if (op === 'page_select' && isHost && typeof msg.targetIndex === 'number' && room.pages[msg.targetIndex]) {
             room.activePageIndex = msg.targetIndex;
-          } else if (op === 'sync_page' && Array.isArray(msg.elements)) {
+          } else if (op === 'sync_page' && isHost && Array.isArray(msg.elements)) {
             page.elements = msg.elements.slice(0, 1000);
+          } else {
+            return;
           }
 
           broadcastRoom(

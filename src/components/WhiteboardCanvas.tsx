@@ -5,6 +5,7 @@ import {
   Download,
   Eraser,
   Grid3X3,
+  ImagePlus,
   Minus,
   MousePointer2,
   PenTool,
@@ -15,6 +16,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -27,9 +29,12 @@ interface WhiteboardCanvasProps {
   pages: WhiteboardPage[];
   activePageIndex: number;
   canDraw: boolean;
+  isHost?: boolean;
   authorUid: string;
   onOp: (payload: Record<string, unknown>) => void;
   onLocalUpdate: (pages: WhiteboardPage[], activePageIndex: number) => void;
+  onUploadBookImage?: (file: File) => void;
+  uploadingBook?: boolean;
 }
 
 const COLORS = ['#0f172a', '#1d4ed8', '#dc2626', '#059669', '#d97706', '#7c3aed'];
@@ -39,9 +44,12 @@ export function WhiteboardCanvas({
   pages,
   activePageIndex,
   canDraw,
+  isHost = false,
   authorUid,
   onOp,
   onLocalUpdate,
+  onUploadBookImage,
+  uploadingBook = false,
 }: WhiteboardCanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [tool, setTool] = useState<Tool>('pen');
@@ -103,8 +111,9 @@ export function WhiteboardCanvas({
     }
 
     if (tool === 'select') {
-      // Find topmost element near click
+      // Find topmost element near click (students can only move their own strokes)
       const hit = [...currentPage.elements].reverse().find((el) => {
+        if (!isHost && el.authorUid !== authorUid) return false;
         if (el.type === 'path' && el.points?.length) {
           return el.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 18);
         }
@@ -129,6 +138,7 @@ export function WhiteboardCanvas({
 
     if (tool === 'eraser') {
       const hit = [...currentPage.elements].reverse().find((el) => {
+        if (!isHost && el.authorUid !== authorUid) return false;
         if (el.type === 'path' && el.points?.length) {
           return el.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 20);
         }
@@ -275,7 +285,7 @@ export function WhiteboardCanvas({
   }
 
   function handleUndo() {
-    if (!canDraw || undoStack.length === 0) return;
+    if (!isHost || undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((r) => [...r, currentPage.elements]);
@@ -284,7 +294,7 @@ export function WhiteboardCanvas({
   }
 
   function handleRedo() {
-    if (!canDraw || redoStack.length === 0) return;
+    if (!isHost || redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
     setUndoStack((u) => [...u, currentPage.elements]);
@@ -293,7 +303,7 @@ export function WhiteboardCanvas({
   }
 
   function handleClearPage() {
-    if (!canDraw) return;
+    if (!isHost) return;
     pushUndo(currentPage.elements);
     commitElements([]);
     onOp({ op: 'clear', pageIndex: activePageIndex });
@@ -511,45 +521,93 @@ export function WhiteboardCanvas({
                 </button>
               ))}
 
-              <div className="w-px h-5 bg-slate-300 mx-1" />
-
-              <button
-                type="button"
-                title="بازگشت"
-                onClick={handleUndo}
-                disabled={undoStack.length === 0}
-                className="p-1.5 rounded-md text-slate-600 hover:bg-slate-200/80 disabled:opacity-35"
-              >
-                <Undo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                title="انجام دوباره"
-                onClick={handleRedo}
-                disabled={redoStack.length === 0}
-                className="p-1.5 rounded-md text-slate-600 hover:bg-slate-200/80 disabled:opacity-35"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                title="پاک کردن صفحه"
-                onClick={handleClearPage}
-                className="p-1.5 rounded-md text-red-600 hover:bg-red-50"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              {isHost && (
+                <>
+                  <div className="w-px h-5 bg-slate-300 mx-1" />
+                  <button
+                    type="button"
+                    title="بازگشت"
+                    onClick={handleUndo}
+                    disabled={undoStack.length === 0}
+                    className="p-1.5 rounded-md text-slate-600 hover:bg-slate-200/80 disabled:opacity-35"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    title="انجام دوباره"
+                    onClick={handleRedo}
+                    disabled={redoStack.length === 0}
+                    className="p-1.5 rounded-md text-slate-600 hover:bg-slate-200/80 disabled:opacity-35"
+                  >
+                    <Redo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    title="پاک کردن صفحه"
+                    onClick={handleClearPage}
+                    className="p-1.5 rounded-md text-red-600 hover:bg-red-50"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </>
+              )}
             </>
           ) : (
-            <span className="text-xs font-medium text-slate-500 px-1">
-              مشاهده تخته هوشمند
+            <span className="text-xs font-medium text-slate-500 px-1 whitespace-nowrap">
+              مشاهده زنده تخته و کتاب
             </span>
           )}
         </div>
 
         {/* Right Utility Icons (Slim & Uncluttered) */}
         <div className="flex items-center gap-1 shrink-0">
-          {canDraw && (
+          {isHost && onUploadBookImage && (
+            <label
+              title="آپلود و نمایش عکس صفحه کتاب روی تخته"
+              className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                uploadingBook
+                  ? 'bg-sky-100 text-sky-700 opacity-70'
+                  : 'bg-sky-600 hover:bg-sky-700 text-white'
+              }`}
+            >
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                disabled={uploadingBook}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onUploadBookImage(file);
+                  e.target.value = '';
+                }}
+              />
+              <ImagePlus className="w-3.5 h-3.5" />
+              <span>{uploadingBook ? 'در حال ارسال...' : 'عکس کتاب'}</span>
+            </label>
+          )}
+
+          {isHost && currentPage.backgroundImageUrl && (
+            <button
+              type="button"
+              title="حذف تصویر کتاب از این صفحه"
+              onClick={() => {
+                const nextPages = pages.map((p, idx) =>
+                  idx === activePageIndex
+                    ? { ...p, backgroundImageUrl: null, backgroundTitle: '', background: 'grid' as const }
+                    : p
+                );
+                onLocalUpdate(nextPages, activePageIndex);
+                onOp({ op: 'clear_bg_image', pageIndex: activePageIndex });
+              }}
+              className="px-2 py-1 rounded-md text-xs text-red-600 hover:bg-red-50 flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">بستن عکس</span>
+            </button>
+          )}
+
+          {isHost && (
             <button
               type="button"
               title="تغییر پس‌زمینه تخته"
@@ -645,11 +703,21 @@ export function WhiteboardCanvas({
             </defs>
 
             <rect width="1200" height="720" fill="#ffffff" />
-            {currentPage.background === 'grid' && (
+            {currentPage.background === 'grid' && !currentPage.backgroundImageUrl && (
               <rect width="1200" height="720" fill="url(#wb-grid)" />
             )}
-            {currentPage.background === 'lined' && (
+            {currentPage.background === 'lined' && !currentPage.backgroundImageUrl && (
               <rect width="1200" height="720" fill="url(#wb-lined)" />
+            )}
+            {currentPage.backgroundImageUrl && (
+              <image
+                href={currentPage.backgroundImageUrl}
+                x="0"
+                y="0"
+                width="1200"
+                height="720"
+                preserveAspectRatio="xMidYMid meet"
+              />
             )}
 
             {allElements.map(renderElement)}
@@ -695,7 +763,7 @@ export function WhiteboardCanvas({
             type="button"
             onClick={() => {
               onLocalUpdate(pages, idx);
-              if (canDraw) onOp({ op: 'page_select', targetIndex: idx });
+              if (isHost) onOp({ op: 'page_select', targetIndex: idx });
             }}
             className={`px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
               idx === activePageIndex
@@ -706,7 +774,7 @@ export function WhiteboardCanvas({
             صفحه {toPersianDigits(idx + 1)}
           </button>
         ))}
-        {canDraw && (
+        {isHost && (
           <button
             type="button"
             onClick={() => {

@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { getLazyFirebaseAuth } from '../firebase';
 import { UserProfile, UserRole } from '../types';
 import { apiRequest, getAuthToken, setAuthToken } from '../utils/api';
 
@@ -24,7 +23,6 @@ interface AuthContextValue {
     role: 'student' | 'parent';
     gradeLevel: '7' | '8' | '9';
   }) => Promise<UserProfile>;
-  signInWithGoogle: () => Promise<UserProfile | null>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   refreshBootstrapStatus: () => Promise<void>;
@@ -146,38 +144,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  async function signInWithGoogle() {
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      const { signInWithPopup } = await import('firebase/auth');
-      const { auth, googleProvider } = getLazyFirebaseAuth();
-      const cred = await signInWithPopup(auth, googleProvider);
-      const idToken = await cred.user.getIdToken();
-      const res = await apiRequest<{ token: string; user: UserProfile }>('/api/auth/google-bridge', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
-      setAuthToken(res.token);
-      setProfile(res.user);
-      setPreviewRole(null);
-      await refreshBootstrapStatus();
-      return res.user;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'ورود با حساب گوگل ناموفق بود.';
-      setAuthError(
-        msg.includes('popup-closed')
-          ? 'پنجره ورود بسته شد. می‌توانید به‌راحتی با شماره موبایل وارد شوید.'
-          : 'در شبکه ایران لطفاً از ورود با شماره موبایل استفاده کنید.'
-      );
-      return null;
-    } finally {
-      setAuthLoading(false);
-    }
-  }
-
   async function logout() {
     setPreviewRole(null);
     setAuthToken(null);
@@ -187,13 +153,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await apiRequest('/api/auth/logout', { method: 'POST' });
     } catch {
       // Ignore logout network error
-    }
-    try {
-      const { signOut } = await import('firebase/auth');
-      const { auth } = getLazyFirebaseAuth();
-      await signOut(auth);
-    } catch {
-      // Ignore if not signed in with Firebase Auth
     }
   }
 
@@ -235,7 +194,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         claimAdmin,
         loginWithPhone,
         registerWithPhone,
-        signInWithGoogle,
         logout,
         refreshProfile,
         refreshBootstrapStatus,

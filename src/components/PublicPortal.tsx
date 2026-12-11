@@ -67,7 +67,6 @@ export function PublicPortal({ onEnterWorkspace }: PublicPortalProps) {
     claimAdmin,
     loginWithPhone,
     registerWithPhone,
-    signInWithGoogle,
   } = useAuth();
 
   const [section, setSection] = useState<PublicSection>('home');
@@ -1173,23 +1172,6 @@ export function PublicPortal({ onEnterWorkspace }: PublicPortalProps) {
                 </span>
               </button>
             </form>
-
-            <div className="pt-3 border-t border-slate-100 text-center">
-              <button
-                type="button"
-                disabled={authLoading}
-                onClick={async () => {
-                  const user = await signInWithGoogle();
-                  if (user) {
-                    setAuthModalOpen(false);
-                    onEnterWorkspace();
-                  }
-                }}
-                className="text-xs text-slate-500 hover:text-blue-800 underline"
-              >
-                ورود با حساب گوگل (اختیاری)
-              </button>
-            </div>
           </div>
         </div>
       )}

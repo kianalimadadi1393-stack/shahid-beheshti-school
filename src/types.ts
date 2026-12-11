@@ -254,6 +254,8 @@ export interface ClassroomParticipant {
   screenSharing: boolean;
   handRaised: boolean;
   speakApproved: boolean;
+  drawApproved: boolean;
+  uploadApproved: boolean;
   connectionQuality: 'good' | 'fair' | 'poor';
   joinedAt: number;
 }
@@ -276,7 +278,19 @@ export interface WhiteboardElement {
 export interface WhiteboardPage {
   id: string;
   background: 'blank' | 'grid' | 'lined';
+  backgroundImageUrl?: string | null;
+  backgroundTitle?: string;
   elements: WhiteboardElement[];
+}
+
+export type StageMode = 'whiteboard' | 'video' | 'document';
+
+export interface SharedStageMedia {
+  id: string;
+  name: string;
+  url: string;
+  mimeType: string;
+  kind: 'image' | 'pdf';
 }
 
 export interface ClassroomChatMessage {
@@ -300,6 +314,8 @@ export interface ClassroomPoll {
 export interface RoomSettings {
   allowStudentMic: boolean;
   allowStudentCam: boolean;
+  allowStudentDraw: boolean;
+  allowStudentUpload: boolean;
   allowChat: boolean;
   isLocked: boolean;
   teacherNotice: string;
